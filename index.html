@@ -37,29 +37,32 @@ nav button b{display:block;font-size:20px;font-weight:400}
 nav button.on{color:var(--ac);font-weight:700}
 .tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:99px;background:var(--bg);border:1px solid var(--bd);margin:4px 4px 0 0}
 .ov{position:fixed;inset:0;z-index:50;background:var(--bg);overflow:auto;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px calc(env(safe-area-inset-bottom,0px) + 24px)}
+#snack{display:none;position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom,0px));background:var(--tx);color:var(--bg);padding:10px 14px;border-radius:12px;align-items:center;justify-content:space-between;gap:10px;z-index:20}
+summary{list-style:none}summary::-webkit-details-marker{display:none}summary::before{content:'▸ ';color:var(--mu)}details[open]>summary::before{content:'▾ '}
 .empty{color:var(--mu);text-align:center;padding:30px 10px}
 </style></head>
 <body>
 <main>
-<h1>🏴‍☠️ OP Cards Tracker</h1>
+<div style="display:flex;justify-content:space-between;align-items:center"><h1>🏴‍☠️ OP Cards Tracker</h1><button id="refresh" class="del" style="font-size:24px" title="Actualiser les données">↻</button></div>
 <div class="sub" id="status">Chargement…</div>
 <div id="view"></div>
 </main>
+<div id="snack"></div>
 <nav id="nav"></nav>
 <script>
 const h=(t,a={},...c)=>{const e=document.createElement(t);for(const k in a){if(k==='class')e.className=a[k];else if(k.startsWith('on'))e.addEventListener(k.slice(2),a[k]);else e.setAttribute(k,a[k])}c.flat().forEach(x=>e.append(x instanceof Node?x:document.createTextNode(x==null?'':String(x))));return e};
 const eur=n=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'}).format(n||0);
 const today=()=>new Date().toISOString().slice(0,10);
 let sig=null,sigF='opp',cat={q:'',t:'',g:'',r:'',v:'',min:5,sort:'price_desc',n:100},items=[],tab='sum',ref=null,loaded=false,form={type:'achat',date:today(),platform:'Cardmarket'},toast='';
-const PLATS=['Cardmarket','CardTrader','eBay','Vinted','Leboncoin','TCGplayer','Magasin / boutique','Autre'];
+const PLATS=['Cardmarket','CardTrader','GCC','eBay','Vinted','Leboncoin','TCGplayer','Magasin / boutique','Autre'];
 
 function setStatus(t){document.getElementById('status').textContent=t}
 function compute(){
   const s=[...items].sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.ts-b.ts);
   const inv={};let profit=0,rev=0,spent=0,sold=0,cogs=0;
   for(const t of s){
-    const k=(t.code||t.name).trim().toUpperCase()+(t.ver?'|'+t.ver.trim().toUpperCase():'')+'|'+(t.lang||'EN');
-    const i=inv[k]||(inv[k]={name:t.name,code:t.code,ver:t.ver||'',lang:t.lang||'EN',qty:0,cost:0,profit:0,sold:0});
+    const k=(t.code||t.name).trim().toUpperCase()+(t.ver?'|'+t.ver.trim().toUpperCase():'')+'|'+(t.lang||'EN')+(t.grade?'|'+t.grade.trim().toUpperCase():'');
+    const i=inv[k]||(inv[k]={name:t.name,code:t.code,ver:t.ver||'',lang:t.lang||'EN',grade:t.grade||'',qty:0,cost:0,profit:0,sold:0});
     if(t.type==='achat'){const c=t.qty*t.price+t.fees;i.qty+=t.qty;i.cost+=c;spent+=c}
     else{
       const avg=i.qty>0?i.cost/i.qty:0,net=t.qty*t.price-t.fees,cg=t.qty*avg,p=net-cg;
@@ -184,24 +187,35 @@ function ctCard(){
 }
 function exportData(){const a=h('a',{href:URL.createObjectURL(new Blob([JSON.stringify(items)],{type:'application/json'})),download:'op-tracker-'+today()+'.json'});document.body.append(a);a.click();a.remove()}
 function importData(){const i=h('input',{type:'file',accept:'.json,application/json'});i.addEventListener('change',async()=>{try{const d=JSON.parse(await i.files[0].text());if(!Array.isArray(d))throw 0;if(confirm('Remplacer les '+items.length+' transactions actuelles par '+d.length+' importées ?')){items=d;save();render()}}catch(e){alert('Fichier invalide.')}});i.click()}
+let pre={},editId=null,hq='',sq='',snackT=null;
+function snapForm(){const g=id=>{const e=document.getElementById(id);return e?e.value:''};pre={...pre,name:g('name'),code:g('code'),set:g('set'),qty:parseInt(g('qty'),10)||1,price:g('price'),fees:g('fees'),date:g('date'),ver:g('ver'),grade:g('grade'),note:g('note'),lang:g('lang')||'EN',platform:g('plat')}}
+function quickAdd(p,type){pre={...p};editId=p.id||null;form.type=type||p.type||'achat';tab='add';toast='';render();window.scrollTo(0,0)}
+function snack(msg,label,fn){
+  const e=document.getElementById('snack');
+  e.replaceChildren(h('span',{},msg),label?h('button',{class:'del',style:'color:var(--ac);font-weight:700',onclick:()=>{clearTimeout(snackT);e.replaceChildren();e.style.display='none';fn()}},label):'');
+  e.style.display='flex';clearTimeout(snackT);snackT=setTimeout(()=>{e.replaceChildren();e.style.display='none'},6000);
+}
 function viewAdd(){
-  const names=[...new Set(items.map(t=>t.name))];
-  const f=(id,v)=>{const e=document.getElementById(id);return e?e.value:v};
+  const p=pre,names=[...new Set(items.map(t=>t.name))],v=x=>x==null?'':String(x);
   const box=h('div',{class:'card'});
-  const seg=h('div',{class:'seg'},['achat','vente'].map(t=>h('button',{type:'button',class:form.type===t?'on':'',onclick:()=>{form.type=t;render()}},t==='achat'?'Achat':'Vente')));
+  const seg=h('div',{class:'seg'},['achat','vente'].map(t=>h('button',{type:'button',class:form.type===t?'on':'',onclick:()=>{snapForm();form.type=t;render()}},t==='achat'?'Achat':'Vente')));
   const dl=h('datalist',{id:'names'},names.map(n=>h('option',{value:n})));
-  const name=h('input',{id:'name',list:'names',placeholder:'Ex : Monkey D. Luffy (Alt Art)',autocomplete:'off'});
-  const code=h('input',{id:'code',placeholder:'Ex : OP05-119'});
-  name.addEventListener('change',()=>{const m=items.find(t=>t.name===name.value);if(m){code.value=m.code||'';document.getElementById('set').value=m.set||'';document.getElementById('ver').value=m.ver||'';document.getElementById('lang').value=m.lang||'EN'}});
-  const plat=h('select',{id:'plat'},PLATS.map(p=>h('option',{value:p,...(p===form.platform?{selected:''}:{})},p)));
-  box.append(seg,dl,
+  const name=h('input',{id:'name',list:'names',placeholder:'Ex : Monkey D. Luffy (Alt Art)',autocomplete:'off',value:v(p.name)});
+  const code=h('input',{id:'code',placeholder:'Ex : OP05-119',value:v(p.code)});
+  name.addEventListener('change',()=>{const m=items.find(t=>t.name===name.value);if(m&&!code.value){code.value=m.code||'';document.getElementById('set').value=m.set||'';document.getElementById('ver').value=m.ver||'';document.getElementById('lang').value=m.lang||'EN'}});
+  const opt=(arr,cur)=>arr.map(x=>h('option',{value:x,...(x===cur?{selected:''}:{})},x));
+  box.append(...(editId?[h('div',{class:'sub',style:'color:var(--ac)'},'✏️ Modification d’une transaction')]:[]),seg,dl,
     h('label',{},'Carte'),name,
-    h('div',{class:'two'},h('div',{},h('label',{},'Code'),code),h('div',{},h('label',{},'Set'),h('input',{id:'set',placeholder:'Ex : OP05'}))),
-    h('div',{class:'two'},h('div',{},h('label',{},'Quantité'),h('input',{id:'qty',type:'number',min:'1',value:'1',inputmode:'numeric'})),h('div',{},h('label',{},'Prix unitaire (€)'),h('input',{id:'price',type:'number',min:'0',step:'0.01',inputmode:'decimal'}))),
-    h('div',{class:'two'},h('div',{},h('label',{},'Frais / port (€)'),h('input',{id:'fees',type:'number',min:'0',step:'0.01',value:'0',inputmode:'decimal'})),h('div',{},h('label',{},'Date'),h('input',{id:'date',type:'date',value:form.date}))),
-    h('label',{},'Version Cardmarket (optionnel)'),h('input',{id:'ver',placeholder:'V.1, V.2…'}),h('label',{},'Langue de la carte'),h('select',{id:'lang'},['EN','JP','FR','Autre'].map(l=>h('option',{value:l},l))),h('label',{},'Plateforme'),plat,
-    h('label',{},'Note (optionnel)'),h('input',{id:'note'}),
-    h('button',{class:'btn',onclick:add},'Enregistrer'),
+    h('div',{class:'two'},h('div',{},h('label',{},'Code'),code),h('div',{},h('label',{},'Set'),h('input',{id:'set',placeholder:'Ex : OP05',value:v(p.set)}))),
+    h('div',{class:'two'},h('div',{},h('label',{},'Quantité'),h('input',{id:'qty',type:'number',min:'1',value:v(p.qty||1),inputmode:'numeric'})),h('div',{},h('label',{},'Prix unitaire (€)'),h('input',{id:'price',type:'number',min:'0',step:'0.01',inputmode:'decimal',value:v(p.price)}))),
+    h('div',{class:'two'},h('div',{},h('label',{},'Frais / port (€)'),h('input',{id:'fees',type:'number',min:'0',step:'0.01',value:v(p.fees||0),inputmode:'decimal'})),h('div',{},h('label',{},'Date'),h('input',{id:'date',type:'date',value:v(p.date||form.date)}))),
+    h('label',{},'Version Cardmarket (optionnel)'),h('input',{id:'ver',placeholder:'V.1, V.2…',value:v(p.ver)}),
+    h('label',{},'Langue de la carte'),h('select',{id:'lang'},opt(['EN','JP','FR','Autre'],p.lang||'EN')),
+    h('label',{},'Gradation (vide = carte brute)'),h('input',{id:'grade',list:'grades',placeholder:'PSA 10, PCA 9.5…',autocomplete:'off',value:v(p.grade)}),h('datalist',{id:'grades'},['PSA 10','PSA 9','PCA 10','PCA 9.5','CGC 10','BGS 9.5'].map(x=>h('option',{value:x}))),
+    h('label',{},'Plateforme'),h('select',{id:'plat'},opt(PLATS,p.platform||form.platform)),
+    h('label',{},'Note (optionnel)'),h('input',{id:'note',value:v(p.note)}),
+    h('button',{class:'btn',onclick:add},editId?'Enregistrer les modifications':'Enregistrer'),
+    ...(editId||Object.keys(p).length?[h('button',{class:'btn',style:'background:var(--bd);color:var(--tx)',onclick:()=>{const e=editId;pre={};editId=null;tab=e?'hist':'add';render()}},'Annuler')]:[]),
     h('div',{class:'toast',id:'toast'},toast));
   return box;
 }
@@ -210,32 +224,50 @@ function add(){
   const name=g('name'),qty=parseInt(g('qty'),10),price=parseFloat(g('price')),fees=parseFloat(g('fees')||'0')||0;
   const t=document.getElementById('toast');
   if(!name||!(qty>0)||!(price>=0)||g('price')===''){t.style.color='var(--bad)';t.textContent='Nom, quantité et prix sont requis.';return}
-  items.push({id:Date.now().toString(36),ts:Date.now(),type:form.type,name,code:g('code'),set:g('set'),qty,price,fees,date:g('date')||today(),platform:g('plat'),note:g('note'),ver:g('ver'),lang:g('lang')});
-  form.date=g('date')||today();form.platform=g('plat');
+  const rec={type:form.type,name,code:g('code'),set:g('set'),qty,price,fees,date:g('date')||today(),platform:g('plat'),note:g('note'),ver:g('ver'),lang:g('lang'),grade:g('grade')};
+  if(editId){const i=items.findIndex(x=>x.id===editId);if(i>=0)items[i]={...items[i],...rec};editId=null;pre={};tab='hist';toast='';save();render();snack('✓ Transaction modifiée');return}
+  items.push({id:Date.now().toString(36),ts:Date.now(),...rec});
+  form.date=rec.date;form.platform=rec.platform;pre={};
   toast='✓ '+(form.type==='achat'?'Achat':'Vente')+' enregistré(e)';
   save();render();
 }
+const delTx=t=>{items=items.filter(x=>x.id!==t.id);save();render();snack('Transaction supprimée','Annuler',()=>{items.push(t);save();render()})};
 function viewHist(){
   if(!items.length)return h('div',{class:'empty'},'Aucune transaction. Ajoute ton premier achat !');
-  const s=[...items].sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:b.ts-a.ts);
-  return h('div',{class:'card'},s.map(t=>h('div',{class:'row'},
-    h('div',{},h('b',{},t.name),h('div',{class:'sm'},[t.date,t.code,t.lang||'EN',t.platform,t.qty+' × '+eur(t.price),t.fees?'frais '+eur(t.fees):''].filter(Boolean).join(' · ')),t.note?h('div',{class:'sm'},t.note):''),
-    h('div',{style:'text-align:right'},h('b',{class:t.type==='vente'?'pos':''},(t.type==='vente'?'+':'−')+eur(t.qty*t.price)),h('div',{},h('button',{class:'del',title:'Supprimer',onclick:()=>{if(confirm('Supprimer cette transaction ?')){items=items.filter(x=>x.id!==t.id);save();render()}}},'🗑')))
-  )));
+  const box=h('div'),out=h('div');
+  const draw=()=>{
+    const toks=nz(hq).split(/\s+/).filter(Boolean);
+    const s=items.filter(t=>!toks.length||toks.every(k=>nz([t.name,t.code,t.platform,t.grade,t.lang,t.note].join(' ')).includes(k))).sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:b.ts-a.ts);
+    out.replaceChildren(s.length?h('div',{class:'card'},s.map(t=>h('div',{class:'row'},
+      h('div',{},h('b',{},t.name),h('div',{class:'sm'},[t.date,t.code,t.lang||'EN',t.grade||'',t.platform,t.qty+' × '+eur(t.price),t.fees?'frais '+eur(t.fees):''].filter(Boolean).join(' · ')),t.note?h('div',{class:'sm'},t.note):''),
+      h('div',{style:'text-align:right'},h('b',{class:t.type==='vente'?'pos':''},(t.type==='vente'?'+':'−')+eur(t.qty*t.price)),
+        h('div',{},h('button',{class:'del',title:'Modifier',onclick:()=>quickAdd(t)},'✏️'),h('button',{class:'del',title:'Supprimer',onclick:()=>delTx(t)},'🗑')))))):h('div',{class:'empty'},'Aucune transaction trouvée.'));
+  };
+  box.append(h('input',{type:'search',placeholder:'Rechercher (nom, code, plateforme…)',value:hq,oninput:e=>{hq=e.target.value;draw()}}),h('div',{style:'height:10px'}),out);draw();return box;
+}
+function sellFrom(x){
+  const m=!x.grade&&sig&&sig.cm&&sig.cm.rows?cmFor(x.code,x.ver):null;
+  quickAdd({name:x.name,code:x.code,set:x.code?x.code.split('-')[0]:'',ver:x.ver,lang:x.lang,grade:x.grade,qty:1,price:m?m.e:'',platform:'Cardmarket'},'vente');
 }
 function viewStock(){
-  const c=compute(),list=Object.values(c.inv).filter(x=>x.qty>0).sort((a,b)=>b.cost-a.cost);
-  if(!list.length)return h('div',{class:'empty'},'Stock vide.');
-  return h('div',{},h('div',{class:'sub'},list.reduce((a,x)=>a+x.qty,0)+' cartes · '+eur(c.stockCost)+' au coût'),
-    h('div',{class:'card'},list.map(x=>h('div',{class:'row'},h('div',{},h('b',{},x.name),h('div',{class:'sm'},[x.code,x.ver,x.lang].filter(Boolean).join(' · '))),h('div',{style:'text-align:right'},h('b',{},'×'+x.qty),h('div',{class:'sm'},'coût moy. '+eur(x.cost/x.qty)))))));
+  const c=compute(),all=Object.values(c.inv).filter(x=>x.qty>0).sort((a,b)=>b.cost-a.cost);
+  if(!all.length)return h('div',{class:'empty'},'Stock vide.');
+  const box=h('div'),out=h('div');
+  const draw=()=>{
+    const toks=nz(sq).split(/\s+/).filter(Boolean),list=all.filter(x=>!toks.length||toks.every(k=>nz([x.name,x.code,x.ver,x.lang,x.grade].join(' ')).includes(k)));
+    out.replaceChildren(h('div',{class:'sub',style:'margin-top:10px'},list.reduce((a,x)=>a+x.qty,0)+' cartes · '+eur(list.reduce((a,x)=>a+x.cost,0))+' au coût'+(all.some(x=>x.grade)?' · les cartes gradées ne sont pas valorisées par les signaux':'')),
+      list.length?h('div',{class:'card'},list.map(x=>h('div',{class:'row'},h('div',{},h('b',{},x.name),h('div',{class:'sm'},[x.code,x.ver,x.lang,x.grade].filter(Boolean).join(' · '))),
+        h('div',{style:'text-align:right'},h('b',{},'×'+x.qty),h('div',{class:'sm'},'coût moy. '+eur(x.cost/x.qty)),h('button',{class:'del',style:'font-size:13px',onclick:()=>sellFrom(x)},'💸 vendre'))))):h('div',{class:'empty'},'Aucune carte trouvée.'));
+  };
+  box.append(h('input',{type:'search',placeholder:'Rechercher dans le stock…',value:sq,oninput:e=>{sq=e.target.value;draw()}}),out);draw();return box;
 }
 function viewSig(){
   if(!sig||!sig.rows)return h('div',{class:'empty'},'Aucun signal pour le moment. Lance l’action GitHub « Prix quotidiens » une première fois.');
-  const c=compute(),own=k=>Object.values(c.inv).find(i=>i.qty>0&&String(i.code||'').toUpperCase()===String(k||'').toUpperCase())||null;
+  const c=compute(),own=k=>Object.values(c.inv).find(i=>i.qty>0&&!i.grade&&String(i.code||'').toUpperCase()===String(k||'').toUpperCase())||null;
   const box=h('div');
   {const dd=Math.floor((Date.now()-Date.parse(sig.updated))/864e5);if(dd>=2)box.append(h('div',{class:'toast',style:'color:var(--bad)'},'⚠️ Données vieilles de '+dd+' jours : la mise à jour automatique ne tourne plus (voir l’onglet Actions sur GitHub).'))}
   box.append(h('div',{class:'sub'},'Mis à jour : '+sig.updated+' · '+sig.source+' · prix en $ · hausses/baisses : cartes ≥ 5 $'));
-  const F=[['opp','Opportunités'],['stock','Mon stock'],['up','Hausses US'],['down','Baisses US'],['cat','Catalogue'],['watch','🔔 Suivi'+(wlHit()?' ('+wlHit()+')':'')]];
+  const F=[['opp','Opportunités'],['stock','Mon stock'],['up','Hausses US'],['down','Baisses US'],['cat','Catalogue'],['watch','⭐ Suivi'+(wlHit()?' ('+wlHit()+')':'')]];
   box.append(h('div',{class:'seg',style:'grid-template-columns:repeat(3,1fr);margin-bottom:10px'},F.map(([k,l])=>h('button',{type:'button',class:sigF===k?'on':'',onclick:()=>{sigF=k;render()}},l))));
   if(sigF==='cat')return viewCat(box,own);
   if(sigF==='opp')return viewOpp(box);
@@ -245,7 +277,7 @@ function viewSig(){
   if(!r.length){box.append(h('div',{class:'empty'},sigF==='stock'?'Aucune carte de ton stock dans les signaux (le code doit correspondre, ex : OP05-119).':'Rien à signaler.'));return box}
   const pc=n=>(n>0?'+':'')+(n==null?'–':n.toFixed(1)+' %');
   box.append(h('div',{class:'card'},r.slice(0,50).map(x=>{const o=own(x.c);const nm=/^https:\/\//.test(x.u||'')?h('a',{href:x.u,target:'_blank',rel:'noopener',style:'color:inherit;font-weight:700'},x.n):h('b',{},x.n);
-    return h('div',{class:'row'},h('div',{},h('div',{},nm,x.mi?rowBtns(x.mi,x.n):''),h('div',{class:'sm'},[x.c,x.s,'$'+x.p.toFixed(2),'24 h '+pc(x.d1)].join(' · ')),o?h('div',{class:'sm'},'📦 en stock ×'+o.qty+' · coût moy. '+eur(o.cost/o.qty)):''),h('b',{class:x.d7>=0?'pos':'neg'},pc(x.d7)))})));
+    return h('div',{class:'row'},h('div',{},h('div',{},nm,rowBtns(x.mi,x.n,false,{name:x.n,code:x.c,set:x.c?x.c.split('-')[0]:'',price:x.e==null?'':x.e,platform:'Cardmarket'})),h('div',{class:'sm'},[x.c,x.s,'$'+x.p.toFixed(2),'24 h '+pc(x.d1)].join(' · ')),o?h('div',{class:'sm'},'📦 en stock ×'+o.qty+' · coût moy. '+eur(o.cost/o.qty)):''),h('b',{class:x.d7>=0?'pos':'neg'},pc(x.d7)))})));
   box.append(h('div',{class:'sub',style:'margin-top:12px'},'Signaux de tendance (marché US), pas des garanties. Vérifie le prix sur Cardmarket avant d’agir.'));
   return box;
 }
@@ -296,6 +328,15 @@ async function openChart(mi,title){
   }
   draw();
 }
+let foldS={};try{foldS=JSON.parse(localStorage.getItem('opp_fold')||'{}')}catch(e){}
+const fold=(k,title,content,def)=>{const open=k in foldS?foldS[k]:def;const d=h('details',{...(open?{open:''}:{})},h('summary',{style:'font-weight:700;font-size:15px;padding:12px 0;cursor:pointer'},title),content);d.addEventListener('toggle',()=>{foldS[k]=d.open;try{localStorage.setItem('opp_fold',JSON.stringify(foldS))}catch(e){}});return d};
+let fav={};try{fav=JSON.parse(localStorage.getItem('opp_fav')||'{}')}catch(e){}
+function toggleFav(mi){
+  const m=sig&&sig.cm?sig.cm.rows.find(x=>x.i===mi):null;
+  if(fav[mi]){delete fav[mi]}else if(m){fav[mi]={n:m.n,c:m.c,v:m.v,p:m.e,d:sig.updated}}else return;
+  try{localStorage.setItem('opp_fav',JSON.stringify(fav))}catch(e){}
+  render();snack(fav[mi]?'⭐ Ajoutée aux favoris (onglet Signaux → Suivi)':'Retirée des favoris');
+}
 let wl=[],ghMsg='',seen={},hid={},initD='';
 try{seen=JSON.parse(localStorage.getItem('opp_seen')||'{}');hid=JSON.parse(localStorage.getItem('opp_hid')||'{}');initD=localStorage.getItem('opp_init')||''}catch(e){}
 const dayDiff=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/864e5);
@@ -313,7 +354,11 @@ const priceFor=(m,d)=>d==='above'?m.e:(m.ct&&m.ct.EN&&m.ct.EN[0]!=null?m.ct.EN[0
 const wlRow=w=>sig&&sig.cm&&sig.cm.rows?sig.cm.rows.find(x=>x.i===w.i):null;
 const wlOk=w=>{const m=wlRow(w);if(!m)return false;const p=priceFor(m,w.d);return w.d==='above'?p>=w.t:p<=w.t};
 const wlHit=()=>wl.filter(wlOk).length;
-const rowBtns=(mi,t,canHide)=>h('span',{},canHide?h('button',{class:'del',title:'Masquer cette carte',onclick:()=>{hid[mi]=sig.updated;saveHid();render()}},'🙈'):'',h('button',{class:'del',title:'Historique des prix',onclick:()=>openChart(mi,t)},'📈'),h('button',{class:'del',title:'Suivre un prix',onclick:()=>openWatch(mi)},wl.some(w=>w.i===mi)?'🔔':'🔕'));
+const rowBtns=(mi,t,canHide,qa)=>h('span',{},canHide?h('button',{class:'del',title:'Masquer cette carte',onclick:()=>{hid[mi]=sig.updated;saveHid();render()}},'🙈'):'',
+  mi!=null?h('button',{class:'del',title:'Mettre de côté',onclick:()=>toggleFav(mi)},fav[mi]?'⭐':'☆'):'',
+  mi!=null?h('button',{class:'del',title:'Historique des prix',onclick:()=>openChart(mi,t)},'📈'):'',
+  mi!=null?h('button',{class:'del',title:'Suivre un prix',onclick:()=>openWatch(mi)},wl.some(w=>w.i===mi)?'🔔':'🔕'):'',
+  qa?h('button',{class:'del',title:'Ajouter une transaction',onclick:()=>quickAdd(qa,'achat')},'➕'):'');
 function ghSay(t,bad){ghMsg=t;const e=document.getElementById('ghMsg');if(e){e.textContent=t;e.style.color=bad?'var(--bad)':'var(--ok)'}}
 function saveWl(){try{localStorage.setItem('opp_wl',JSON.stringify(wl))}catch(e){}ghSync(true)}
 async function ghSync(quiet){
@@ -346,7 +391,12 @@ function openWatch(mi){
 }
 function viewWatch(box){
   if(!sig.cm||!sig.cm.rows){box.append(h('div',{class:'empty'},'Les prix Cardmarket ne sont pas encore dans le fichier.'));return box}
-  box.append(h('div',{class:'sub'},'Touche 🔕 à côté d’une carte pour la suivre (cartes à 3 € et plus).'));
+  const fl=Object.keys(fav).map(k=>{const f=fav[k],m=sig.cm.rows.find(x=>x.i===+k),ch=m&&f.p?(m.e/f.p-1)*100:null;return{k:+k,f,m,ch}}).sort((a,b)=>(b.ch==null?-1e9:b.ch)-(a.ch==null?-1e9:a.ch));
+  box.append(fold('fav','⭐ Favoris · '+fl.length,fl.length?h('div',{class:'card'},fl.map(({k,f,m,ch})=>h('div',{class:'row'},
+    h('div',{},h('b',{},f.n),h('div',{class:'sm'},[f.c,f.v,'ajoutée le '+f.d+' à '+eur(f.p)].filter(Boolean).join(' · ')),m?ctLine(m.ct):h('div',{class:'sm'},'plus dans le fichier du jour'),rowBtns(k,f.n,false,{name:f.n,code:f.c,set:f.c?f.c.split('-')[0]:'',ver:f.v,price:m?m.e:f.p,platform:'Cardmarket'})),
+    h('div',{style:'text-align:right'},m?h('b',{},eur(m.e)):'',ch!=null?h('div',{class:'sm '+(ch>=0?'pos':'neg')},(ch>0?'+':'')+ch.toFixed(1)+' % depuis'):''))))
+    :h('div',{class:'empty'},'Touche ☆ à côté d’une carte pour la mettre de côté.'),true));
+  box.append(h('div',{class:'sub'},'Touche 🔕 à côté d’une carte pour être alerté à un prix cible (cartes à 3 € et plus).'));
   box.append(wl.length?h('div',{class:'card'},wl.map(w=>{const m=wlRow(w),p=m?priceFor(m,w.d):null,ok=m&&wlOk(w),gap=p!=null?(p/w.t-1)*100:null;
     return h('div',{class:'row'},h('div',{},h('b',{},w.n),h('div',{class:'sm'},(w.d==='above'?'Vendre ≥ ':'Acheter ≤ ')+eur(w.t)+(p!=null?' · actuel '+eur(p):' · carte introuvable'))),
       h('div',{style:'text-align:right'},h('b',{class:ok?'pos':''},ok?'✅ atteint':gap!=null?(gap>0?'+':'')+gap.toFixed(0)+' % de la cible':''),
@@ -362,7 +412,7 @@ function viewWatch(box){
 }
 function cmRow(m,tags,right,extra,canHide){
   const nm=/^https:\/\//.test(m.u||'')?h('a',{href:m.u,target:'_blank',rel:'noopener',style:'color:inherit;font-weight:700'},m.n):h('b',{},m.n);
-  return h('div',{class:'row'},h('div',{},h('div',{},nm,rowBtns(m.i,m.n+(m.v?' '+m.v:''),canHide)),h('div',{class:'sm'},[m.c,m.v,'tendance '+eur(m.e),m.l!=null?'min. '+eur(m.l):''].filter(Boolean).join(' · ')),extra||'',h('div',{},tags.map(t=>h('span',{class:'tag'},t)))),right);
+  return h('div',{class:'row'},h('div',{},h('div',{},nm,rowBtns(m.i,m.n+(m.v?' '+m.v:''),canHide,{name:m.n,code:m.c,set:m.c?m.c.split('-')[0]:'',ver:m.v,price:m.e,platform:'Cardmarket'})),h('div',{class:'sm'},[m.c,m.v,'tendance '+eur(m.e),m.l!=null?'min. '+eur(m.l):''].filter(Boolean).join(' · ')),extra||'',h('div',{},tags.map(t=>h('span',{class:'tag'},t)))),right);
 }
 const SHIP=1.0,MOM_UP=10;
 let bud=(()=>{const d={min:5,max:70,mar:10};try{return Object.assign(d,JSON.parse(localStorage.getItem('opp_bud')||'{}'))}catch(e){return d}})();
@@ -372,9 +422,9 @@ function viewOpp(box){
   const setB=(k,v)=>{bud[k]=v;try{localStorage.setItem('opp_bud',JSON.stringify(bud))}catch(e){}ghSync(true);render()};
   const num=(k,l)=>h('div',{},h('label',{},l),h('input',{type:'number',min:'0',value:bud[k],inputmode:'decimal',onchange:e=>setB(k,parseFloat(e.target.value)||0)}));
   box.append(h('div',{class:'sub'},'Cardmarket + CardTrader + TCGplayer · prix en € · fichier du '+sig.cm.updated));
-  box.append(h('div',{class:'card'},h('div',{class:'two'},num('min','Budget min (€)'),num('max','Budget max (€)')),num('mar','Marge nette minimale (%)')));
+  box.append(fold('set','⚙️ Budget et marge ('+bud.min+'–'+bud.max+' €, ≥ '+bud.mar+' %)',h('div',{class:'card'},h('div',{class:'two'},num('min','Budget min (€)'),num('max','Budget max (€)')),num('mar','Marge nette minimale (%)')),false));
   // --- ton stock
-  const sells=Object.values(c.inv).filter(x=>x.qty>0).map(x=>{
+  const sells=Object.values(c.inv).filter(x=>x.qty>0&&!x.grade).map(x=>{
     const m=cmFor(x.code,x.ver);if(!m)return null;
     const avg=x.cost/x.qty,p=avg>0?(m.e*(1-FEE)-avg)/avg*100:0,tags=[];
     const down=m.a7!=null&&m.a30!=null&&m.a7<m.a30*0.9,up=m.a7!=null&&m.a30!=null&&m.a7>m.a30*1.1;
@@ -383,8 +433,9 @@ function viewOpp(box){
     if(p>0&&up)tags.push('en hausse : tu peux attendre');
     if(p<0&&down)tags.push('perte latente + baisse : à surveiller');
     return tags.length?{x,m,avg,p,tags}:null}).filter(Boolean).sort((a,b)=>b.p-a.p);
-  box.append(h('h2',{},'À vendre ? (ton stock)'));
-  box.append(sells.length?h('div',{class:'card'},sells.map(s=>cmRow(s.m,s.tags,cur(s.p),h('div',{},h('div',{class:'sm'},'×'+s.x.qty+' · coût moy. '+eur(s.avg)+(s.x.ver?'':' · version V.1 supposée')),ctLine(s.m.ct))))):h('div',{class:'empty'},'Aucun signal sur ton stock (renseigne le code des cartes, ex : OP05-119).'));
+  const sellBox=h('div');
+  sellBox.append(sells.length?h('div',{class:'card'},sells.map(s=>cmRow(s.m,s.tags,cur(s.p),h('div',{},h('div',{class:'sm'},'×'+s.x.qty+' · coût moy. '+eur(s.avg)+(s.x.ver?'':' · version V.1 supposée')),ctLine(s.m.ct))))):h('div',{class:'empty'},'Aucun signal sur ton stock (renseigne le code des cartes, ex : OP05-119).'));
+  box.append(fold('sell','À vendre ? (ton stock) · '+sells.length,sellBox,true));
   // --- achats dans le budget
   const pool=sig.cm.rows.filter(m=>m.e>=bud.min&&m.e<=bud.max&&!hid[m.i]);
   const arb=pool.map(m=>{
@@ -394,9 +445,10 @@ function viewOpp(box){
     return margin>=bud.mar?{m,buy,margin,verified:ct!=null}:null}).filter(Boolean)
     .sort((a,b)=>(b.verified-a.verified)||(b.margin-a.margin)).slice(0,20);
   trackSeen(arb.map(a=>a.m.i));
-  box.append(h('h2',{},'Arbitrage Europe (achat → revente)'));
-  box.append(arb.length?h('div',{class:'card'},arb.map(a=>cmRow(a.m,[a.verified?'✅ prix CardTrader EN (NM)':'⚠️ annonce Cardmarket : langue/état à vérifier'].concat(ageTag(a.m.i)),
+  const arbBox=h('div');
+  arbBox.append(arb.length?h('div',{class:'card'},arb.map(a=>cmRow(a.m,[a.verified?'✅ prix CardTrader EN (NM)':'⚠️ annonce Cardmarket : langue/état à vérifier'].concat(ageTag(a.m.i)),
     h('div',{style:'text-align:right'},h('b',{class:'pos'},pc(a.margin)),h('div',{class:'sm'},'achat '+eur(a.buy)+' → '+eur(a.m.e))),ctLine(a.m.ct),true))):h('div',{class:'empty'},'Aucune carte avec une marge nette ≥ '+bud.mar+' % dans ce budget.'));
+  box.append(fold('arb','Arbitrage Europe · '+arb.length,arbBox,true));
   const trends=pool.map(m=>{
     const tags=[],src=['Cardmarket'];let s=0;
     const mom=m.a7!=null&&m.a30>0?(m.a7/m.a30-1)*100:null;
@@ -411,8 +463,9 @@ function viewOpp(box){
     if(m.ct){src.push('CardTrader');if(n!=null&&n<=3){tags.push('peu d’offres EN sur CardTrader ('+n+')');s+=5}}
     return s>0?{m,tags,s,src}:null}).filter(Boolean).sort((a,b)=>b.s-a.s).slice(0,25);
   trackSeen(trends.map(t=>t.m.i));
-  box.append(h('h2',{},'Tendances à étudier'));
-  box.append(trends.length?h('div',{class:'card'},trends.map(t=>cmRow(t.m,ageTag(t.m.i).concat(t.tags,['sources : '+t.src.join(' + ')]),h('b',{},eur(t.m.e)),ctLine(t.m.ct),true))):h('div',{class:'empty'},'Rien de notable dans ce budget.'));
+  const trBox=h('div');
+  trBox.append(trends.length?h('div',{class:'card'},trends.map(t=>cmRow(t.m,ageTag(t.m.i).concat(t.tags,['sources : '+t.src.join(' + ')]),h('b',{},eur(t.m.e)),ctLine(t.m.ct),true))):h('div',{class:'empty'},'Rien de notable dans ce budget.'));
+  box.append(fold('tr','Tendances à étudier · '+trends.length,trBox,false));
   const nh=Object.keys(hid).length;
   if(nh)box.append(h('div',{class:'sub',style:'margin-top:12px'},nh+' carte(s) masquée(s) · ',h('a',{href:'#',style:'color:var(--ac)',onclick:e=>{e.preventDefault();hid={};saveHid();render()}},'Tout réafficher')));
   box.append(h('div',{class:'sub',style:'margin-top:12px'},'Pistes, pas des conseils. Marge = (tendance Cardmarket − 5 % de frais − prix d’achat − 1 € de port) / coût. La tendance Cardmarket mélange toutes les langues et tous les états : vérifie l’annonce avant d’acheter.'));
@@ -451,7 +504,7 @@ function viewCat(box,own){
     const kids=[h('div',{class:'sub',style:'margin-top:10px'},r.length+' cartes · prix US en $ (version anglaise)')];
     kids.push(r.length?h('div',{class:'card'},r.slice(0,cat.n).map(x=>{
       const e=sets[x.g]||{},o=own(x.c),nm=/^https:\/\//.test(x.u||'')?h('a',{href:x.u,target:'_blank',rel:'noopener',style:'color:inherit;font-weight:700'},x.n):h('b',{},x.n);
-      return h('div',{class:'row'},h('div',{},h('div',{},nm,x.mi?rowBtns(x.mi,x.n):''),
+      return h('div',{class:'row'},h('div',{},h('div',{},nm,rowBtns(x.mi,x.n,false,{name:x.n,code:x.c,set:x.c?x.c.split('-')[0]:'',price:x.e==null?'':x.e,platform:'Cardmarket'})),
         h('div',{class:'sm'},[x.c,e.a||x.s,x.r,x.q&&x.q!=='Standard'?x.q:''].filter(Boolean).join(' · ')),
         e.n?h('div',{class:'sm'},e.n+(e.d?' · sortie '+e.d:'')):'',ctLine(x.ct),
         o?h('div',{class:'sm'},'📦 en stock ×'+o.qty):''),
@@ -466,9 +519,14 @@ function viewCat(box,own){
 function render(){
   const v=document.getElementById('view');v.replaceChildren(tab==='sum'?viewSum():tab==='add'?viewAdd():tab==='hist'?viewHist():tab==='sig'?viewSig():viewStock());
   const T=[['sum','📊','Résumé'],['add','➕','Ajouter'],['hist','🧾','Historique'],['stock','📦','Stock'],['sig','📈','Signaux']];
-  document.getElementById('nav').replaceChildren(...T.map(([k,i,l])=>h('button',{class:tab===k?'on':'',onclick:()=>{tab=k;toast='';render();window.scrollTo(0,0)}},h('b',{},i),l)));
+  document.getElementById('nav').replaceChildren(...T.map(([k,i,l])=>h('button',{class:tab===k?'on':'',onclick:()=>{if(k!=='add'){pre={};editId=null}tab=k;toast='';render();window.scrollTo(0,0)}},h('b',{},i),l)));
+}
+async function refreshData(){
+  try{const r=await fetch('signals.json',{cache:'no-cache'});if(!r.ok)throw 0;sig=await r.json();hist=null;setStatus('Données sur cet appareil · signaux du '+sig.updated);render();snack('✓ Données actualisées (du '+sig.updated+')')}
+  catch(e){snack('Actualisation impossible pour le moment.')}
 }
 (async()=>{
+  document.getElementById('refresh').addEventListener('click',refreshData);
   try{items=JSON.parse(localStorage.getItem('opt')||'[]')}catch(e){}
   setStatus('Données stockées sur cet appareil');render();
   try{const r=await fetch('signals.json',{cache:'no-cache'});if(r.ok){sig=await r.json();setStatus('Données sur cet appareil · signaux du '+sig.updated);if(tab==='sig')render()}}catch(e){}
