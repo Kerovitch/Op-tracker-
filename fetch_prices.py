@@ -141,6 +141,7 @@ def attach_ct(links, tcg_rows, cm_rows, fx=None):
             if t:  # lien exact : prix US et variation 7 j de la même carte
                 m["us"], m["ud7"] = t["p"], t.get("d7")
                 t["mi"] = m["i"]
+                m["r"], m["q"], m["t"] = t.get("r", ""), t.get("q", ""), t.get("t", "")
                 if fx:
                     m["x"] = round((m["e"] / (t["p"] * fx) - 1) * 100, 1)
 
@@ -211,6 +212,13 @@ def app_url():
     return f"https://{owner.lower()}.github.io/{name}/"
 
 
+PROMO_RE = re.compile(r"pre-?release|anniversar|promo|tournament|winner|treasure cup|participant|judge", re.I)
+
+
+def is_promo(m):
+    return m.get("t") == "Promo" or str(m.get("c", "")).startswith("P-") or bool(PROMO_RE.search(m.get("n", "")))
+
+
 def notify_all(topic, cm_rows, today, send=ntfy):
     """Envoie : (1) les objectifs de prix atteints sur ta liste de suivi, (2) les nouvelles opportunités d'arbitrage vérifiées."""
     cfg = {}
@@ -248,17 +256,24 @@ def notify_all(topic, cm_rows, today, send=ntfy):
     cands = []
     for m in cm_rows:
         ct = (m.get("ct") or {}).get("EN")
-        if m["i"] in hidden or not ct or not (bud["min"] <= m["e"] <= bud["max"]) or ct[0] >= m["e"]:
+        promo = is_promo(m)
+        mode = bud.get("promo", "hide")
+        if m["i"] in hidden or not ct or m.get("a7") is None or not (bud["min"] <= m["e"] <= bud["max"]):
+            continue
+        if (mode == "hide" and promo) or (mode == "only" and not promo) or (bud.get("q") and m.get("q") != bud["q"]):
+            continue
+        ref = min(m["e"], m["a7"])
+        if ct[0] >= ref:
             continue
         cost = ct[0] + SHIP
-        margin = (m["e"] * (1 - FEE) - cost) / cost * 100
+        margin = (ref * (1 - FEE) - cost) / cost * 100
         if margin >= bud["mar"]:
             cands.append((margin, m, ct[0]))
     cands.sort(key=lambda c: -c[0])
     fresh = [c for c in cands
              if (today - datetime.date.fromisoformat(st["arb"].get(str(c[1]["i"]), "1970-01-01"))).days >= 7][:5]
     if fresh:
-        lines = [f'{m["n"]} {m["v"]}'.strip() + f' : achat {buy:.2f} € → {m["e"]:.2f} € ({margin:+.0f} %)'
+        lines = [f'{m["n"]} {m["v"]}'.strip() + f' : achat {buy:.2f} € → {min(m["e"], m["a7"]):.2f} € ({margin:+.0f} %)'
                  for margin, m, buy in fresh]
         send(topic, f"💡 {len(fresh)} opportunité(s) d’arbitrage", "\n".join(lines), ["moneybag"], click)
         for _, m, _ in fresh:
@@ -367,6 +382,7 @@ def main():
                 t = us[m["c"]]
                 m["us"], m["ud7"] = t["p"], t.get("d7")
                 t["mi"] = m["i"]
+                m["r"], m["q"], m["t"] = t.get("r", ""), t.get("q", ""), t.get("t", "")
                 if fx:
                     m["x"] = round((m["e"] / (t["p"] * fx) - 1) * 100, 1)
         cm = {"updated": cm_date, "rows": cm_rows}
