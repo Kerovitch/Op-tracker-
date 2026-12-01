@@ -2,7 +2,9 @@
  "budget": {
   "min": 11,
   "max": 70,
-  "mar": 15
+  "mar": 10,
+  "promo": "hide",
+  "q": ""
  },
  "items": [
   {
@@ -14,5 +16,5 @@
   }
  ],
  "hidden": [],
- "updated": "2026-11-29"
+ "updated": "2026-12-01"
 }
