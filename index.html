@@ -415,14 +415,16 @@ function cmRow(m,tags,right,extra,canHide){
   return h('div',{class:'row'},h('div',{},h('div',{},nm,rowBtns(m.i,m.n+(m.v?' '+m.v:''),canHide,{name:m.n,code:m.c,set:m.c?m.c.split('-')[0]:'',ver:m.v,price:m.e,platform:'Cardmarket'})),h('div',{class:'sm'},[m.c,m.v,'tendance '+eur(m.e),m.l!=null?'min. '+eur(m.l):''].filter(Boolean).join(' · ')),extra||'',h('div',{},tags.map(t=>h('span',{class:'tag'},t)))),right);
 }
 const SHIP=1.0,MOM_UP=10;
-let bud=(()=>{const d={min:5,max:70,mar:10};try{return Object.assign(d,JSON.parse(localStorage.getItem('opp_bud')||'{}'))}catch(e){return d}})();
+const isPromo=m=>m.t==='Promo'||/^P-/.test(m.c||'')||/pre-?release|anniversar|promo|tournament|winner|treasure cup|participant|judge/i.test(m.n||'');
+let bud=(()=>{const d={min:5,max:70,mar:10,promo:'hide',q:''};try{return Object.assign(d,JSON.parse(localStorage.getItem('opp_bud')||'{}'))}catch(e){return d}})();
 function viewOpp(box){
   if(!sig.cm||!sig.cm.rows||!sig.cm.rows.length){box.append(h('div',{class:'empty'},'Les prix Cardmarket ne sont pas encore dans le fichier. Mets à jour fetch_prices.py puis relance « Prix quotidiens ».'));return box}
   const c=compute(),pc=n=>(n>0?'+':'')+n.toFixed(0)+' %',cur=n=>h('b',{class:n>=0?'pos':'neg'},pc(n));
   const setB=(k,v)=>{bud[k]=v;try{localStorage.setItem('opp_bud',JSON.stringify(bud))}catch(e){}ghSync(true);render()};
+  const sel2=(k,l,arr)=>h('div',{},h('label',{},l),h('select',{onchange:e=>setB(k,e.target.value)},arr.map(([v,t])=>h('option',{value:v,...((bud[k]||'')===v?{selected:''}:{})},t))));
   const num=(k,l)=>h('div',{},h('label',{},l),h('input',{type:'number',min:'0',value:bud[k],inputmode:'decimal',onchange:e=>setB(k,parseFloat(e.target.value)||0)}));
   box.append(h('div',{class:'sub'},'Cardmarket + CardTrader + TCGplayer · prix en € · fichier du '+sig.cm.updated));
-  box.append(fold('set','⚙️ Budget et marge ('+bud.min+'–'+bud.max+' €, ≥ '+bud.mar+' %)',h('div',{class:'card'},h('div',{class:'two'},num('min','Budget min (€)'),num('max','Budget max (€)')),num('mar','Marge nette minimale (%)')),false));
+  box.append(fold('set','⚙️ Budget et marge ('+bud.min+'–'+bud.max+' €, ≥ '+bud.mar+' %)',h('div',{class:'card'},h('div',{class:'two'},num('min','Budget min (€)'),num('max','Budget max (€)')),num('mar','Marge nette minimale (%)'),sel2('promo','Promos, pre-release, anniversary…',[['hide','Masquer'],['show','Inclure'],['only','Seulement']]),sel2('q','Variante (si connue)',[['','Toutes'],['Alternate Art','Alternate Art'],['Manga','Manga'],['Standard','Standard']])),false));
   // --- ton stock
   const sells=Object.values(c.inv).filter(x=>x.qty>0&&!x.grade).map(x=>{
     const m=cmFor(x.code,x.ver);if(!m)return null;
@@ -437,17 +439,19 @@ function viewOpp(box){
   sellBox.append(sells.length?h('div',{class:'card'},sells.map(s=>cmRow(s.m,s.tags,cur(s.p),h('div',{},h('div',{class:'sm'},'×'+s.x.qty+' · coût moy. '+eur(s.avg)+(s.x.ver?'':' · version V.1 supposée')),ctLine(s.m.ct))))):h('div',{class:'empty'},'Aucun signal sur ton stock (renseigne le code des cartes, ex : OP05-119).'));
   box.append(fold('sell','À vendre ? (ton stock) · '+sells.length,sellBox,true));
   // --- achats dans le budget
-  const pool=sig.cm.rows.filter(m=>m.e>=bud.min&&m.e<=bud.max&&!hid[m.i]);
+  const pool=sig.cm.rows.filter(m=>m.e>=bud.min&&m.e<=bud.max&&!hid[m.i]&&(bud.promo==='show'||(bud.promo==='only')===isPromo(m))&&(!bud.q||m.q===bud.q));
   const arb=pool.map(m=>{
     const ct=m.ct&&m.ct.EN?m.ct.EN[0]:null,buy=ct!=null?ct:m.l;
-    if(buy==null||buy>=m.e)return null;
-    const cost=buy+SHIP,margin=(m.e*(1-FEE)-cost)/cost*100;
-    return margin>=bud.mar?{m,buy,margin,verified:ct!=null}:null}).filter(Boolean)
-    .sort((a,b)=>(b.verified-a.verified)||(b.margin-a.margin)).slice(0,20);
+    if(m.a7==null)return null;
+    const ref=Math.min(m.e,m.a7);
+    if(buy==null||buy>=ref)return null;
+    const cost=buy+SHIP,margin=(ref*(1-FEE)-cost)/cost*100;
+    return margin>=bud.mar?{m,buy,ref,margin,verified:ct!=null}:null}).filter(Boolean)
+    .sort((a,b)=>(b.verified-a.verified)||((a.margin>50)-(b.margin>50))||(b.margin-a.margin)).slice(0,20);
   trackSeen(arb.map(a=>a.m.i));
   const arbBox=h('div');
-  arbBox.append(arb.length?h('div',{class:'card'},arb.map(a=>cmRow(a.m,[a.verified?'✅ prix CardTrader EN (NM)':'⚠️ annonce Cardmarket : langue/état à vérifier'].concat(ageTag(a.m.i)),
-    h('div',{style:'text-align:right'},h('b',{class:'pos'},pc(a.margin)),h('div',{class:'sm'},'achat '+eur(a.buy)+' → '+eur(a.m.e))),ctLine(a.m.ct),true))):h('div',{class:'empty'},'Aucune carte avec une marge nette ≥ '+bud.mar+' % dans ce budget.'));
+  arbBox.append(arb.length?h('div',{class:'card'},arb.map(a=>cmRow(a.m,[a.verified?'✅ prix CardTrader EN (NM)':'⚠️ annonce Cardmarket : langue/état à vérifier'].concat(ageTag(a.m.i),a.margin>50?['⚠️ écart énorme : référence souvent obsolète']:[]),
+    h('div',{style:'text-align:right'},h('b',{class:'pos'},pc(a.margin)),h('div',{class:'sm'},'achat '+eur(a.buy)+' → '+eur(a.ref))),ctLine(a.m.ct),true))):h('div',{class:'empty'},'Aucune carte avec une marge nette ≥ '+bud.mar+' % dans ce budget.'));
   box.append(fold('arb','Arbitrage Europe · '+arb.length,arbBox,true));
   const trends=pool.map(m=>{
     const tags=[],src=['Cardmarket'];let s=0;
@@ -460,7 +464,7 @@ function viewOpp(box){
       if(mom!=null&&mom<=-MOM_PCT&&m.ud7>=0){src.push('TCGplayer');tags.push('baisse isolée en Europe (US stable)');s+=Math.abs(mom)/3}}
     if(m.x!=null&&m.x<=-20){if(!src.includes('TCGplayer'))src.push('TCGplayer');tags.push('≈'+Math.abs(m.x).toFixed(0)+' % moins cher qu’aux US');s+=Math.abs(m.x)/2}
     const n=m.ct&&m.ct.EN?m.ct.EN[1]:null;
-    if(m.ct){src.push('CardTrader');if(n!=null&&n<=3){tags.push('peu d’offres EN sur CardTrader ('+n+')');s+=5}}
+    if(m.ct){src.push('CardTrader');if(n!=null&&n<=3&&s>0){tags.push('peu d’offres EN sur CardTrader ('+n+')');s+=5}}
     return s>0?{m,tags,s,src}:null}).filter(Boolean).sort((a,b)=>b.s-a.s).slice(0,25);
   trackSeen(trends.map(t=>t.m.i));
   const trBox=h('div');
@@ -468,7 +472,7 @@ function viewOpp(box){
   box.append(fold('tr','Tendances à étudier · '+trends.length,trBox,false));
   const nh=Object.keys(hid).length;
   if(nh)box.append(h('div',{class:'sub',style:'margin-top:12px'},nh+' carte(s) masquée(s) · ',h('a',{href:'#',style:'color:var(--ac)',onclick:e=>{e.preventDefault();hid={};saveHid();render()}},'Tout réafficher')));
-  box.append(h('div',{class:'sub',style:'margin-top:12px'},'Pistes, pas des conseils. Marge = (tendance Cardmarket − 5 % de frais − prix d’achat − 1 € de port) / coût. La tendance Cardmarket mélange toutes les langues et tous les états : vérifie l’annonce avant d’acheter.'));
+  box.append(h('div',{class:'sub',style:'margin-top:12px'},'Pistes, pas des conseils. Marge = (prix de revente prudent [le plus bas entre la tendance et la moyenne 7 j Cardmarket] − 5 % de frais − prix d’achat − 1 € de port) / coût. La tendance Cardmarket mélange toutes les langues et tous les états : vérifie l’annonce avant d’acheter.'));
   return box;
 }
 const RANK=['common','uncommon','rare','leader','super rare','secret rare','special','treasure','manga','promo'];
