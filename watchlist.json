@@ -3,7 +3,7 @@
   "min": 11,
   "max": 50,
   "mar": 5,
-  "promo": "hide",
+  "promo": "show",
   "q": "Alternate Art"
  },
  "items": [
