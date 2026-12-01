@@ -1,7 +1,7 @@
 {
  "budget": {
   "min": 11,
-  "max": 70,
+  "max": 50,
   "mar": 10,
   "promo": "hide",
   "q": ""
