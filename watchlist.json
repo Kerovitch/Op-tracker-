@@ -1,7 +1,7 @@
 {
  "budget": {
   "min": 11,
-  "max": 100,
+  "max": 70,
   "mar": 2,
   "promo": "show",
   "q": "Alternate Art"
@@ -16,5 +16,5 @@
   }
  ],
  "hidden": [],
- "updated": "2026-12-01"
+ "updated": "2026-12-02"
 }
