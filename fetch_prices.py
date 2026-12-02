@@ -188,7 +188,7 @@ def update_history(today, cm_rows, fx):
     tmp = HIST_FILE + ".tmp"
     json.dump(h, open(tmp, "w"), separators=(",", ":"))
     os.replace(tmp, HIST_FILE)
-    return len(h["dates"]), len(h["cm"])
+    return len(h["dates"]), len(h["cm"]), h
 
 
 STATE_FILE = "data/notified.json"
@@ -284,6 +284,34 @@ def notify_all(topic, cm_rows, today, send=ntfy):
     os.makedirs("data", exist_ok=True)
     json.dump(st, open(STATE_FILE, "w"))
     return sent
+
+
+def ct_changes(hist, cm_rows, tcg_rows, today):
+    """Variation du plancher CardTrader EN sur 1 et 7 jours (cd1, cd7), calculée avec notre propre historique."""
+    dates = hist["dates"]
+
+    def old_value(arr, back, tol=2):
+        for d in range(back, back + tol + 1):
+            day = str(today - datetime.timedelta(days=d))
+            if day in dates:
+                v = arr[dates.index(day)]
+                if v is not None:
+                    return v
+        return None
+
+    by_mi = {}
+    for m in cm_rows:
+        arr, ct = hist["ct"].get(str(m["i"])), (m.get("ct") or {}).get("EN")
+        if not arr or not ct:
+            continue
+        for key, back in (("cd1", 1), ("cd7", 7)):
+            old = old_value(arr, back)
+            m[key] = pct(ct[0], old) if old else None
+        by_mi[m["i"]] = m
+    for c in tcg_rows:
+        m = by_mi.get(c.get("mi"))
+        if m:
+            c["cd1"], c["cd7"] = m.get("cd1"), m.get("cd7")
 
 
 def usd_to_eur():
@@ -401,7 +429,8 @@ def main():
         print("CardTrader ignoré (aucun jeton CARDTRADER_TOKEN)")
     if cm:
         try:
-            days, cards_n = update_history(today, cm["rows"], fx)
+            days, cards_n, hist = update_history(today, cm["rows"], fx)
+            ct_changes(hist, cm["rows"], rows, today)
             print(f"Historique : {cards_n} cartes sur {days} jour(s)")
         except Exception as e:
             print(f"ATTENTION historique non mis à jour : {e}")
