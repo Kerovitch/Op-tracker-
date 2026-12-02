@@ -2,7 +2,7 @@
  "budget": {
   "min": 11,
   "max": 70,
-  "mar": 15,
+  "mar": 10,
   "promo": "show",
   "q": ""
  },
