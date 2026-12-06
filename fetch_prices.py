@@ -141,7 +141,7 @@ def attach_ct(links, tcg_rows, cm_rows, fx=None):
             if t:  # lien exact : prix US et variation 7 j de la même carte
                 m["us"], m["ud7"] = t["p"], t.get("d7")
                 t["mi"] = m["i"]
-                m["r"], m["q"], m["t"] = t.get("r", ""), t.get("q", ""), t.get("t", "")
+                m["r"], m["q"], m["t"], m["g"] = t.get("r", ""), t.get("q", ""), t.get("t", ""), t.get("g")
                 if fx:
                     m["x"] = round((m["e"] / (t["p"] * fx) - 1) * 100, 1)
 
@@ -410,7 +410,7 @@ def main():
                 t = us[m["c"]]
                 m["us"], m["ud7"] = t["p"], t.get("d7")
                 t["mi"] = m["i"]
-                m["r"], m["q"], m["t"] = t.get("r", ""), t.get("q", ""), t.get("t", "")
+                m["r"], m["q"], m["t"], m["g"] = t.get("r", ""), t.get("q", ""), t.get("t", ""), t.get("g")
                 if fx:
                     m["x"] = round((m["e"] / (t["p"] * fx) - 1) * 100, 1)
         cm = {"updated": cm_date, "rows": cm_rows}
