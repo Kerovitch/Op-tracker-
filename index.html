@@ -39,6 +39,7 @@ nav button.on{color:var(--ac);font-weight:700}
 .ov{position:fixed;inset:0;z-index:50;background:var(--bg);overflow:auto;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px calc(env(safe-area-inset-bottom,0px) + 24px)}
 #snack{display:none;position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom,0px));background:var(--tx);color:var(--bg);padding:10px 14px;border-radius:12px;align-items:center;justify-content:space-between;gap:10px;z-index:20}
 summary{list-style:none}summary::-webkit-details-marker{display:none}summary::before{content:'▸ ';color:var(--mu)}details[open]>summary::before{content:'▾ '}
+.sug{display:block;width:100%;text-align:left;padding:10px;margin-top:6px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font:inherit;font-size:14px}
 .empty{color:var(--mu);text-align:center;padding:30px 10px}
 </style></head>
 <body>
@@ -195,6 +196,36 @@ function snack(msg,label,fn){
   e.replaceChildren(h('span',{},msg),label?h('button',{class:'del',style:'color:var(--ac);font-weight:700',onclick:()=>{clearTimeout(snackT);e.replaceChildren();e.style.display='none';fn()}},label):'');
   e.style.display='flex';clearTimeout(snackT);snackT=setTimeout(()=>{e.replaceChildren();e.style.display='none'},6000);
 }
+const normCode=t=>{const c=String(t||'').toUpperCase().replace(/[\s_]+/g,'-').replace(/-+/g,'-');const m=c.match(/^(OP|EB|PRB|ST)(\d{2})-?(\d{1,3})$/);if(m)return m[1]+m[2]+'-'+m[3];const p=c.match(/^P-?(\d{1,3})$/);return p?'P-'+p[1]:c};
+let cidx=null,cidxKey='';
+function codeIndex(){
+  if(!sig)return [];
+  const key=sig.updated+'|'+((sig.cm&&sig.cm.rows)||[]).length;
+  if(cidx&&cidxKey===key)return cidx;
+  const out=[],seen=new Set();
+  ((sig.cm&&sig.cm.rows)||[]).forEach(m=>{if(m.c){out.push({c:m.c,n:m.n,v:m.v||'',e:m.e});seen.add(m.c)}});
+  (sig.rows||[]).forEach(x=>{if(x.c&&!seen.has(x.c))out.push({c:x.c,n:x.n,v:'',e:null})});
+  cidx=out.sort((a,b)=>a.c.localeCompare(b.c)||String(a.v).localeCompare(String(b.v)));cidxKey=key;return cidx;
+}
+const codeMatches=q=>codeIndex().filter(r=>r.c.startsWith(q));
+function pickCard(x){
+  const g=id=>document.getElementById(id),fillPrice=x.e!=null&&!g('price').value;
+  g('name').value=x.n;g('code').value=x.c;g('set').value=x.c.split('-')[0];g('ver').value=x.v||'';
+  if(fillPrice)g('price').value=x.e;
+  g('codeSug').replaceChildren();
+}
+function showSug(){
+  const box=document.getElementById('codeSug');if(!box)return;
+  const q=normCode(document.getElementById('code').value);
+  if(q.length<3){box.replaceChildren();return}
+  const r=codeMatches(q),more=r.length-8;
+  box.replaceChildren(...r.slice(0,8).map(x=>h('button',{type:'button',class:'sug',onclick:()=>pickCard(x)},[x.c,x.n,x.v,x.e!=null?eur(x.e):''].filter(Boolean).join(' · '))),...(more>0?[h('div',{class:'sm',style:'margin-top:6px'},'… et '+more+' autres : précise le code')]:[]));
+}
+function codeChanged(){
+  const code=document.getElementById('code'),q=normCode(code.value);code.value=q;
+  const exact=codeMatches(q).filter(x=>x.c===q);
+  if(exact.length===1&&!document.getElementById('name').value.trim())pickCard(exact[0]);else showSug();
+}
 function viewAdd(){
   const p=pre,names=[...new Set(items.map(t=>t.name))],v=x=>x==null?'':String(x);
   const box=h('div',{class:'card'});
@@ -202,11 +233,13 @@ function viewAdd(){
   const dl=h('datalist',{id:'names'},names.map(n=>h('option',{value:n})));
   const name=h('input',{id:'name',list:'names',placeholder:'Ex : Monkey D. Luffy (Alt Art)',autocomplete:'off',value:v(p.name)});
   const code=h('input',{id:'code',placeholder:'Ex : OP05-119',value:v(p.code)});
+  code.addEventListener('input',showSug);code.addEventListener('change',codeChanged);
   name.addEventListener('change',()=>{const m=items.find(t=>t.name===name.value);if(m&&!code.value){code.value=m.code||'';document.getElementById('set').value=m.set||'';document.getElementById('ver').value=m.ver||'';document.getElementById('lang').value=m.lang||'EN'}});
   const opt=(arr,cur)=>arr.map(x=>h('option',{value:x,...(x===cur?{selected:''}:{})},x));
   box.append(...(editId?[h('div',{class:'sub',style:'color:var(--ac)'},'✏️ Modification d’une transaction')]:[]),seg,dl,
     h('label',{},'Carte'),name,
     h('div',{class:'two'},h('div',{},h('label',{},'Code'),code),h('div',{},h('label',{},'Set'),h('input',{id:'set',placeholder:'Ex : OP05',value:v(p.set)}))),
+    h('div',{id:'codeSug'}),
     h('div',{class:'two'},h('div',{},h('label',{},'Quantité'),h('input',{id:'qty',type:'number',min:'1',value:v(p.qty||1),inputmode:'numeric'})),h('div',{},h('label',{},'Prix unitaire (€)'),h('input',{id:'price',type:'number',min:'0',step:'0.01',inputmode:'decimal',value:v(p.price)}))),
     h('div',{class:'two'},h('div',{},h('label',{},'Frais / port (€)'),h('input',{id:'fees',type:'number',min:'0',step:'0.01',value:v(p.fees||0),inputmode:'decimal'})),h('div',{},h('label',{},'Date'),h('input',{id:'date',type:'date',value:v(p.date||form.date)}))),
     h('label',{},'Version Cardmarket (optionnel)'),h('input',{id:'ver',placeholder:'V.1, V.2…',value:v(p.ver)}),
